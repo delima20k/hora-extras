@@ -75,6 +75,7 @@ export class App {
       this.calendarController = new CalendarController({
         state: this.state,
         storage: this.storage,
+        entryRepository: this.repositories.overtimeEntry,
         calendarService: new CalendarService(() => this.dateService.now()),
         onDaySelected: () => this.navigation.navigate('day')
       });
@@ -89,7 +90,7 @@ export class App {
         payrollPeriodService,
         payrollClosureService,
         onEntriesChanged: () => {
-          if (this.state.currentRoute === 'month') this.calendarController.render();
+          void this.calendarController.render();
           if (this.state.currentRoute === 'total') void this.totalController.refresh();
         }
       });
@@ -120,6 +121,7 @@ export class App {
 
       this.pwa = new PwaService(this.storage);
       void this.pwa.register();
+      void this.pwa.persistStorage();
       this.pwa.listen((options) => this.renderInstallCard(options));
       const initialRoute = this.navigation.routeFromHash();
       if (!window.location.hash || initialRoute !== window.location.hash.slice(1)) history.replaceState(null, '', '#today');

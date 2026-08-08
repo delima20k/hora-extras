@@ -13,6 +13,7 @@ export class CalendarView {
       const classes = ['calendar-day'];
       if (!day.isCurrentMonth) classes.push('is-outside-month');
       if (day.isToday) classes.push('is-today');
+      if (model.markedDates?.has(day.date)) classes.push('has-overtime');
       if (day.isSelected) classes.push('is-selected');
       const dayButton = button(String(day.day), { className: classes.join(' '), 'data-date': day.date, 'aria-label': this.calendarService.getAriaLabel(day), 'aria-pressed': String(day.isSelected), onClick: () => handlers.onDaySelected(day) });
       this.dayButtons.set(day.date, dayButton);

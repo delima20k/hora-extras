@@ -48,7 +48,7 @@ export class TotalView {
       element('div', { className: 'monthly-report-heading' }, [element('h4', { text: formatMonthYear(value, year) }), element('strong', { text: formatCurrency(month.total.totalPay) })]),
       this.createBreakdown('A receber', month.pending, 'pending'),
       this.createBreakdown('Já recebido', month.received, 'received'),
-      element('div', { className: 'payment-entry-list' }, month.entries.map((entry) => this.createEntry(entry, handlers)))
+      this.createSpreadsheet(month, handlers)
     ]);
   }
   createBreakdown(label, summary, variant) {
@@ -57,13 +57,39 @@ export class TotalView {
     children.push(element('b', { text: formatCurrency(summary.totalPay) }));
     return element('div', { className: `payment-breakdown ${variant}` }, children);
   }
-  createEntry(entry, handlers) {
-    const isReceived = entry.paymentStatus === 'received';
-    return element('div', { className: 'payment-entry' }, [
-      element('span', { text: `${entry.date.split('-').reverse().join('/')} · ${entry.startTime} → ${entry.endTime}` }),
-      element('strong', { text: formatCurrency(entry.pay || 0) }),
-      entry.isClosed ? element('small', { className: 'closed-entry-note', text: 'Folha fechada' }) : button(isReceived ? 'Marcar pendente' : 'Marcar recebido', { className: isReceived ? 'secondary-button compact-button' : 'primary-button compact-button', onClick: () => handlers.onPaymentChange?.(entry, isReceived ? 'pending' : 'received') })
+  createSpreadsheet(month, handlers) {
+    return element('div', { className: 'sheet-wrap' }, [
+      element('table', { className: 'monthly-sheet' }, [
+        element('thead', {}, [element('tr', {}, [
+          element('th', { text: 'Dia' }),
+          element('th', { text: 'Entrada' }),
+          element('th', { text: 'Saída' }),
+          element('th', { text: 'Valor' }),
+          element('th', { text: 'Status' })
+        ])]),
+        element('tbody', {}, (month.rows || []).map((row) => this.createSheetRow(row, handlers))),
+        element('tfoot', {}, [element('tr', {}, [
+          element('td', { text: 'Total do mês', colspan: '3' }),
+          element('td', { text: formatCurrency(month.total.totalPay) }),
+          element('td', { text: duration(month.total.totalMinutes) })
+        ])])
+      ])
     ]);
+  }
+  createSheetRow(row, handlers) {
+    const hasEntries = row.entries.length > 0;
+    return element('tr', { className: hasEntries ? 'has-entry' : '' }, [
+      element('td', { text: row.date.split('-').reverse().join('/') }),
+      element('td', { text: row.startTime || '-' }),
+      element('td', { text: row.endTime || '-' }),
+      element('td', { text: hasEntries ? formatCurrency(row.pay) : '-' }),
+      element('td', {}, hasEntries ? row.entries.map((entry) => this.createEntryAction(entry, handlers)) : [element('span', { className: 'sheet-empty', text: '-' })])
+    ]);
+  }
+  createEntryAction(entry, handlers) {
+    const isReceived = entry.paymentStatus === 'received';
+    if (entry.isClosed) return element('small', { className: 'closed-entry-note', text: 'Fechada' });
+    return button(isReceived ? 'Pendente' : 'Recebido', { className: isReceived ? 'secondary-button compact-button' : 'primary-button compact-button', onClick: () => handlers.onPaymentChange?.(entry, isReceived ? 'pending' : 'received') });
   }
   renderMessage(message) { const note = this.container.querySelector('.screen-note'); if (note) note.textContent = message; }
 }

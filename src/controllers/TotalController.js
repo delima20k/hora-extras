@@ -2,6 +2,7 @@ import { TimeCalculationService } from '../services/TimeCalculationService.js';
 import { PayrollPeriodService } from '../services/PayrollPeriodService.js';
 
 const emptyBreakdown = () => ({ minutes65: 0, minutes100: 0, value65: 0, value100: 0, nightMinutes: 0, nightPay: 0, totalMinutes: 0, totalPay: 0 });
+const daysInMonth = (year, month) => new Date(year, month, 0).getDate();
 
 export class TotalController {
   constructor({ state, entryRepository, closureRepository, payrollPeriodService = new PayrollPeriodService(), payrollClosureService, dateService, timeCalculationService = new TimeCalculationService() }) { this.state = state; this.entryRepository = entryRepository; this.closureRepository = closureRepository; this.payrollPeriodService = payrollPeriodService; this.payrollClosureService = payrollClosureService; this.dateService = dateService; this.timeCalculationService = timeCalculationService; this.view = null; this.requestId = 0; }
@@ -33,6 +34,28 @@ export class TotalController {
         const monthKey = entry.date.slice(0, 7);
         if (!reports.has(monthKey)) reports.set(monthKey, { key: monthKey, entries: [], pending: emptyBreakdown(), received: emptyBreakdown(), total: emptyBreakdown() });
         const report = reports.get(monthKey); report.entries.push(entry); this.addToBreakdown(report.total, entry); this.addToBreakdown(entry.paymentStatus === 'received' ? report.received : report.pending, entry);
+      }
+      for (const report of reports.values()) {
+        const [year, month] = report.key.split('-').map(Number);
+        const entriesByDate = new Map();
+        for (const entry of report.entries) {
+          if (!entriesByDate.has(entry.date)) entriesByDate.set(entry.date, []);
+          entriesByDate.get(entry.date).push(entry);
+        }
+        report.rows = Array.from({ length: daysInMonth(year, month) }, (_, index) => {
+          const day = index + 1;
+          const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const dayEntries = entriesByDate.get(date) || [];
+          return {
+            date,
+            entries: dayEntries,
+            startTime: dayEntries.map((entry) => entry.startTime).join(' / '),
+            endTime: dayEntries.map((entry) => entry.endTime).join(' / '),
+            durationMinutes: dayEntries.reduce((totalMinutes, entry) => totalMinutes + entry.durationMinutes, 0),
+            pay: dayEntries.reduce((totalPay, entry) => totalPay + (entry.pay || 0), 0),
+            isClosed: dayEntries.some((entry) => entry.isClosed)
+          };
+        });
       }
       const months = [...reports.values()].sort((left, right) => right.key.localeCompare(left.key));
       const total = this.summarize(currentEntries);

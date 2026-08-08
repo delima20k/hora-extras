@@ -7,6 +7,14 @@ describe('ImageService', () => {
   it.each(['image/jpeg', 'image/png', 'image/webp'])('aceita %s', (type) => expect(new ImageService().validate(new File(['x'], 'image', { type }))).toBeTruthy());
   it('rejeita arquivo inválido ou maior que 5 MB', () => { const service = new ImageService(); expect(() => service.validate(new File(['x'], 'arquivo.txt', { type: 'text/plain' }))).toThrow(); expect(() => service.validate(new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'grande.png', { type: 'image/png' }))).toThrow(); });
   it('revoga URLs temporárias', () => { const service = new ImageService(); const revoke = vi.fn(); vi.stubGlobal('URL', { ...URL, revokeObjectURL: revoke }); service.revokePreview('blob:temporaria'); expect(revoke).toHaveBeenCalledWith('blob:temporaria'); vi.unstubAllGlobals(); });
+  it('solicita armazenamento persistente quando o navegador permite', async () => {
+    const storage = { get: vi.fn(() => null), set: vi.fn() };
+    const navigatorRef = { storage: { persist: vi.fn(async () => true), persisted: vi.fn(async () => true) } };
+    const service = new PwaService(storage, { windowRef: window, navigatorRef });
+    await expect(service.persistStorage()).resolves.toBe(true);
+    await expect(service.isStoragePersisted()).resolves.toBe(true);
+    expect(navigatorRef.storage.persist).toHaveBeenCalledOnce();
+  });
 });
 
 describe('PWA assets', () => {
