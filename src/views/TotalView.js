@@ -45,8 +45,11 @@ export class TotalView {
   createMonth(month, handlers) {
     const [year, value] = month.key.split('-').map(Number);
     const bodyId = `month-sheet-${month.key}`;
-    const toggle = button(`${formatMonthYear(value, year)} - ${formatCurrency(month.total.totalPay)}`, { className: 'month-toggle', 'aria-expanded': 'false', 'aria-controls': bodyId });
-    const body = element('div', { id: bodyId, className: 'month-sheet-panel', hidden: '' }, [
+    const isOpen = Boolean(month.isCurrent);
+    const periodText = month.period ? `${month.period.startDate.split('-').reverse().join('/')} a ${month.period.endDate.split('-').reverse().join('/')}` : '';
+    const toggle = button(`${formatMonthYear(value, year)} - ${formatCurrency(month.total.totalPay)}`, { className: `month-toggle${isOpen ? ' is-open' : ''}`, 'aria-expanded': String(isOpen), 'aria-controls': bodyId });
+    const body = element('div', { id: bodyId, className: 'month-sheet-panel', hidden: isOpen ? undefined : '' }, [
+      periodText ? element('p', { className: 'period-note', text: `Folha: ${periodText}` }) : null,
       this.createBreakdown('A receber', month.pending, 'pending'),
       this.createBreakdown('Já recebido', month.received, 'received'),
       this.createSpreadsheet(month, handlers)
@@ -75,15 +78,18 @@ export class TotalView {
           element('th', { text: 'Dia' }),
           element('th', { text: 'Entrada' }),
           element('th', { text: 'Saída' }),
-          element('th', { text: 'Valor' }),
-          element('th', { text: 'Status' })
+          element('th', { text: 'Total de horas' }),
+          element('th', { text: 'Adicional' }),
+          element('th', { text: 'Valor' })
         ])]),
         element('tbody', {}, (month.rows || []).map((row) => this.createSheetRow(row, handlers))),
-        element('tfoot', {}, [element('tr', {}, [
-          element('td', { text: 'Total do mês', colspan: '3' }),
-          element('td', { text: formatCurrency(month.total.totalPay) }),
-          element('td', { text: duration(month.total.totalMinutes) })
-        ])])
+        element('tfoot', {}, [
+          element('tr', {}, [element('td', { text: 'Total horas 65%', colspan: '5' }), element('td', { text: duration(month.total.minutes65) })]),
+          element('tr', {}, [element('td', { text: 'Total horas 100%', colspan: '5' }), element('td', { text: duration(month.total.minutes100) })]),
+          element('tr', {}, [element('td', { text: 'Valor 65%', colspan: '5' }), element('td', { text: formatCurrency(month.total.value65) })]),
+          element('tr', {}, [element('td', { text: 'Valor 100%', colspan: '5' }), element('td', { text: formatCurrency(month.total.value100) })]),
+          element('tr', {}, [element('td', { text: 'Valor total a receber', colspan: '5' }), element('td', { text: formatCurrency(month.pending.totalPay) })])
+        ])
       ])
     ]);
   }
@@ -93,8 +99,9 @@ export class TotalView {
       element('td', { text: row.date.split('-').reverse().join('/') }),
       element('td', { text: row.startTime || '-' }),
       element('td', { text: row.endTime || '-' }),
-      element('td', { text: hasEntries ? formatCurrency(row.pay) : '-' }),
-      element('td', {}, hasEntries ? row.entries.map((entry) => this.createEntryAction(entry, handlers)) : [element('span', { className: 'sheet-empty', text: '-' })])
+      element('td', { text: hasEntries ? duration(row.totalMinutes) : '-' }),
+      element('td', { text: row.rateLabel || '-' }),
+      element('td', { text: hasEntries ? formatCurrency(row.pay) : '-' })
     ]);
   }
   createEntryAction(entry, handlers) {

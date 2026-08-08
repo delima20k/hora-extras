@@ -2,7 +2,9 @@ import { TimeCalculationService } from '../services/TimeCalculationService.js';
 import { PayrollPeriodService } from '../services/PayrollPeriodService.js';
 
 const emptyBreakdown = () => ({ minutes65: 0, minutes100: 0, value65: 0, value100: 0, nightMinutes: 0, nightPay: 0, totalMinutes: 0, totalPay: 0 });
-const daysInMonth = (year, month) => new Date(year, month, 0).getDate();
+const toKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const fromKey = (key) => { const [year, month, day] = key.split('-').map(Number); return new Date(year, month - 1, day); };
+const addDays = (date, days) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 
 export class TotalController {
   constructor({ state, entryRepository, closureRepository, payrollPeriodService = new PayrollPeriodService(), payrollClosureService, dateService, timeCalculationService = new TimeCalculationService() }) { this.state = state; this.entryRepository = entryRepository; this.closureRepository = closureRepository; this.payrollPeriodService = payrollPeriodService; this.payrollClosureService = payrollClosureService; this.dateService = dateService; this.timeCalculationService = timeCalculationService; this.view = null; this.requestId = 0; }
@@ -18,6 +20,30 @@ export class TotalController {
     if (multiplier === 2) { breakdown.minutes100 += entry.durationMinutes; breakdown.value100 += value - nightPay; } else { breakdown.minutes65 += entry.durationMinutes; breakdown.value65 += value - nightPay; }
   }
   summarize(entries) { return entries.reduce((summary, entry) => { this.addToBreakdown(summary, entry); return summary; }, emptyBreakdown()); }
+  createPeriodRows(period, entries) {
+    const entriesByDate = new Map();
+    for (const entry of entries) {
+      if (!entriesByDate.has(entry.date)) entriesByDate.set(entry.date, []);
+      entriesByDate.get(entry.date).push(entry);
+    }
+    const rows = [];
+    for (let date = fromKey(period.startDate); toKey(date) <= period.endDate; date = addDays(date, 1)) {
+      const dateKey = toKey(date);
+      const dayEntries = entriesByDate.get(dateKey) || [];
+      const rowSummary = this.summarize(dayEntries);
+      const multipliers = new Set(dayEntries.map((entry) => this.timeCalculationService.getOvertimeMultiplier(entry.date, this.state.workSchedule) === 2 ? '100%' : '65%'));
+      rows.push({
+        date: dateKey,
+        entries: dayEntries,
+        startTime: dayEntries.map((entry) => entry.startTime).join(' / '),
+        endTime: dayEntries.map((entry) => entry.endTime).join(' / '),
+        totalMinutes: rowSummary.totalMinutes,
+        rateLabel: [...multipliers].join(' / '),
+        pay: rowSummary.totalPay
+      });
+    }
+    return rows;
+  }
   async refresh(requestId = this.requestId) {
     if (!this.view) return;
     try {
@@ -30,33 +56,24 @@ export class TotalController {
       for (const source of entries) {
         const nightMinutes = this.timeCalculationService.calculateNightMinutes(source.startTime, source.endTime);
         const entry = { ...source, nightMinutes, nightPay: this.timeCalculationService.calculateOvertimePay(0, source.date, this.state.payrollSettings, nightMinutes, this.state.workSchedule), pay: this.timeCalculationService.calculateOvertimePay(source.durationMinutes, source.date, this.state.payrollSettings, nightMinutes, this.state.workSchedule), isClosed: this.payrollPeriodService.isClosed(source.date, this.state.payrollSettings, now) };
-        const monthKey = entry.date.slice(0, 7);
-        if (!reports.has(monthKey)) reports.set(monthKey, { key: monthKey, entries: [], pending: emptyBreakdown(), received: emptyBreakdown(), total: emptyBreakdown() });
+        const period = this.payrollPeriodService.getPeriodForDate(entry.date, this.state.payrollSettings);
+        const monthKey = period?.endDate.slice(0, 7) || entry.date.slice(0, 7);
+        if (!reports.has(monthKey)) reports.set(monthKey, { key: monthKey, period, entries: [], pending: emptyBreakdown(), received: emptyBreakdown(), total: emptyBreakdown() });
         const report = reports.get(monthKey); report.entries.push(entry); this.addToBreakdown(report.total, entry); this.addToBreakdown(entry.paymentStatus === 'received' ? report.received : report.pending, entry);
       }
-      for (const report of reports.values()) {
-        const [year, month] = report.key.split('-').map(Number);
-        const entriesByDate = new Map();
-        for (const entry of report.entries) {
-          if (!entriesByDate.has(entry.date)) entriesByDate.set(entry.date, []);
-          entriesByDate.get(entry.date).push(entry);
-        }
-        report.rows = Array.from({ length: daysInMonth(year, month) }, (_, index) => {
-          const day = index + 1;
-          const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          const dayEntries = entriesByDate.get(date) || [];
-          return {
-            date,
-            entries: dayEntries,
-            startTime: dayEntries.map((entry) => entry.startTime).join(' / '),
-            endTime: dayEntries.map((entry) => entry.endTime).join(' / '),
-            durationMinutes: dayEntries.reduce((totalMinutes, entry) => totalMinutes + entry.durationMinutes, 0),
-            pay: dayEntries.reduce((totalPay, entry) => totalPay + (entry.pay || 0), 0),
-            isClosed: dayEntries.some((entry) => entry.isClosed)
-          };
-        });
+      const displayYear = (currentPeriod?.endDate || toKey(now)).slice(0, 4);
+      for (let month = 1; month <= 12; month += 1) {
+        const monthKey = `${displayYear}-${String(month).padStart(2, '0')}`;
+        const endDate = this.payrollPeriodService.getClosingDate(Number(displayYear), month, this.state.payrollSettings);
+        const period = endDate ? this.payrollPeriodService.getPeriodForDate(toKey(endDate), this.state.payrollSettings) : null;
+        if (!reports.has(monthKey)) reports.set(monthKey, { key: monthKey, period, entries: [], pending: emptyBreakdown(), received: emptyBreakdown(), total: emptyBreakdown() });
+        else if (!reports.get(monthKey).period) reports.get(monthKey).period = period;
       }
-      const months = [...reports.values()].sort((left, right) => right.key.localeCompare(left.key));
+      for (const report of reports.values()) {
+        report.rows = report.period ? this.createPeriodRows(report.period, report.entries) : [];
+        report.isCurrent = currentPeriod?.endDate === report.period?.endDate;
+      }
+      const months = [...reports.values()].sort((left, right) => left.key.localeCompare(right.key));
       const total = this.summarize(entries);
       const received = this.summarize(entries.filter((entry) => entry.paymentStatus === 'received'));
       const pending = this.summarize(entries.filter((entry) => entry.paymentStatus !== 'received'));
