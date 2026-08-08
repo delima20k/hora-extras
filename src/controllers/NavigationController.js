@@ -8,7 +8,7 @@ import { DayView } from '../views/DayView.js';
 export class NavigationController {
   constructor({ layout, state, dateService, onNavigate, profileActions, calendarController, dayController, totalController }) {
     this.layout = layout; this.state = state; this.dateService = dateService; this.onNavigate = onNavigate; this.profileActions = profileActions; this.calendarController = calendarController; this.dayController = dayController; this.totalController = totalController;
-    this.views = { today: new DayView(this.layout.refs.main), hours: new DayView(this.layout.refs.main), month: new MonthView(), total: new TotalView(), profile: new ProfileView(), day: new DayView(this.layout.refs.main) };
+    this.views = { today: new DayView(this.layout.refs.main), hours: new DayView(this.layout.refs.main), month: new MonthView(), total: new TotalView(this.layout.refs.main), profile: new ProfileView(), day: new DayView(this.layout.refs.main) };
   }
   isKnownRoute(route) { return Boolean(ROUTES[route]) || route === 'day'; }
   routeFromHash() { const route = window.location.hash.replace('#', ''); return this.isKnownRoute(route) ? route : 'today'; }

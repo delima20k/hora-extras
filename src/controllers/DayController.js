@@ -7,7 +7,7 @@ const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: '
 export class DayController {
   constructor({ state, dateService, entryRepository, closureRepository, payrollPeriodService, payrollClosureService, timeCalculationService = new TimeCalculationService(), onEntriesChanged = () => {} }) {
     this.state = state; this.dateService = dateService; this.entryRepository = entryRepository; this.closureRepository = closureRepository; this.payrollPeriodService = payrollPeriodService; this.payrollClosureService = payrollClosureService; this.timeCalculationService = timeCalculationService; this.onEntriesChanged = onEntriesChanged;
-    this.view = null; this.entries = []; this.monthEntries = []; this.cycleEntries = []; this.formOpen = false; this.editingEntry = null; this.message = ''; this.requestId = 0; this.valuesVisible = false; this.isClosed = false; this.closedPeriod = null;
+    this.view = null; this.entries = []; this.monthEntries = []; this.cycleEntries = []; this.markedDates = new Set(); this.formOpen = false; this.editingEntry = null; this.message = ''; this.requestId = 0; this.valuesVisible = false; this.isClosed = false; this.closedPeriod = null;
   }
   get date() { return assertDateKey(this.state.selectedDate); }
   get now() { return this.dateService.now?.() || new Date(); }
@@ -21,9 +21,9 @@ export class DayController {
       const currentPeriod = this.payrollPeriodService?.getCurrentPeriod(this.state.payrollSettings, this.now);
       if (this.closureRepository && this.payrollClosureService) await this.payrollClosureService.sync({ employeeId: this.employeeId, entries: allEntries, payrollSettings: this.state.payrollSettings, workSchedule: this.state.workSchedule, closureRepository: this.closureRepository, now: this.now });
       if (requestId !== this.requestId) return;
-      this.entries = entries; this.monthEntries = monthEntries; this.cycleEntries = currentPeriod ? allEntries.filter((entry) => this.payrollPeriodService.getPeriodForDate(entry.date, this.state.payrollSettings)?.endDate === currentPeriod.endDate) : monthEntries;
+      this.entries = entries; this.monthEntries = monthEntries; this.markedDates = new Set(allEntries.map((entry) => entry.date)); this.cycleEntries = currentPeriod ? allEntries.filter((entry) => this.payrollPeriodService.getPeriodForDate(entry.date, this.state.payrollSettings)?.endDate === currentPeriod.endDate) : monthEntries;
       this.isClosed = this.payrollPeriodService?.isClosed(this.date, this.state.payrollSettings, this.now) || false; this.closedPeriod = this.isClosed ? this.payrollPeriodService.getPeriodForDate(this.date, this.state.payrollSettings) : null; this.message = '';
-    } catch (error) { if (requestId !== this.requestId) return; this.entries = []; this.monthEntries = []; this.cycleEntries = []; this.isClosed = false; this.closedPeriod = null; this.message = error.message; }
+    } catch (error) { if (requestId !== this.requestId) return; this.entries = []; this.monthEntries = []; this.cycleEntries = []; this.markedDates = new Set(); this.isClosed = false; this.closedPeriod = null; this.message = error.message; }
     if (requestId === this.requestId) this.render();
   }
   render() {
@@ -39,7 +39,7 @@ export class DayController {
     const salary = Number(this.state.payrollSettings?.salary) || 0;
     const monthlyWorkload = Number(this.state.payrollSettings?.monthlyWorkload) || 0;
     const normalRate = salary > 0 && monthlyWorkload > 0 ? salary / monthlyWorkload : 0;
-    this.view.render({ date: this.date, workSchedule: this.state.workSchedule, entries, totalDuration: this.timeCalculationService.formatDuration(totals.totalMinutes), formOpen: this.formOpen && !this.isClosed, editingEntry: this.editingEntry, message: this.message, showMonthSummary: this.alwaysShowForm, monthlyTotals, hourlyRates: { normal: normalRate, extra65: normalRate * 1.65, extra100: normalRate * 2 }, valuesVisible: this.valuesVisible, employee: this.state.employee, salary, isClosed: this.isClosed, closedMessage: this.closedPeriod ? `Esta folha foi fechada em ${this.payrollPeriodService.formatDate(this.closedPeriod.endDate)}. Este dia não aceita novos lançamentos.` : '', ...totals }, {
+    this.view.render({ date: this.date, workSchedule: this.state.workSchedule, entries, markedDates: this.markedDates, totalDuration: this.timeCalculationService.formatDuration(totals.totalMinutes), formOpen: this.formOpen && !this.isClosed, editingEntry: this.editingEntry, message: this.message, showMonthSummary: this.alwaysShowForm, monthlyTotals, hourlyRates: { normal: normalRate, extra65: normalRate * 1.65, extra100: normalRate * 2 }, valuesVisible: this.valuesVisible, employee: this.state.employee, salary, isClosed: this.isClosed, closedMessage: this.closedPeriod ? `Esta folha foi fechada em ${this.payrollPeriodService.formatDate(this.closedPeriod.endDate)}. Este dia não aceita novos lançamentos.` : '', ...totals }, {
       onBack: this.onBack, onAdd: () => this.openCreateForm(), onEdit: (entry) => this.openEditForm(entry), onCancel: () => this.closeForm(), onSave: (data) => this.save(data), onDelete: (entry) => this.delete(entry), onTimeChange: (startTime, endTime) => this.updateDurationPreview(startTime, endTime), onSelectDate: (date) => this.selectDate(date), onToggleValues: () => this.toggleValues()
     });
   }
@@ -84,13 +84,13 @@ export class DayController {
       const entry = this.editingEntry ? new OvertimeEntry(this.editingEntry, this.timeCalculationService).update(data, this.timeCalculationService) : new OvertimeEntry({ employeeId: this.employeeId, date: this.date, ...data }, this.timeCalculationService);
       if (this.timeCalculationService.hasOverlap(entry, await this.getEntriesForOverlap(), this.editingEntry?.id)) throw new Error('Este horário se sobrepõe a outro lançamento do mesmo dia.');
       if (this.editingEntry) await this.entryRepository.update(entry); else await this.entryRepository.create(entry);
-      const wasEditing = Boolean(this.editingEntry); this.formOpen = this.alwaysShowForm; this.editingEntry = null; this.entries = await this.entryRepository.findByDate(this.employeeId, this.date); this.message = wasEditing ? 'Lançamento atualizado com sucesso.' : 'Hora extra salva com sucesso no aparelho.'; this.onEntriesChanged({ date: this.date }); this.render();
+      const wasEditing = Boolean(this.editingEntry); this.formOpen = this.alwaysShowForm; this.editingEntry = null; this.entries = await this.entryRepository.findByDate(this.employeeId, this.date); this.markedDates.add(this.date); this.message = wasEditing ? 'Lançamento atualizado com sucesso.' : 'Hora extra salva com sucesso no aparelho.'; this.onEntriesChanged({ date: this.date }); this.render();
     } catch (error) { this.message = error.message || 'Não foi possível salvar a hora extra.'; this.render(); }
   }
   async delete(entry) {
     if (this.isClosed) { this.message = this.closedPeriod ? `Esta folha foi fechada em ${this.payrollPeriodService.formatDate(this.closedPeriod.endDate)}.` : 'Esta folha já foi fechada.'; this.render(); return; }
     if (!window.confirm('Deseja realmente excluir este lançamento?')) return;
-    try { await this.entryRepository.delete(entry); this.entries = await this.entryRepository.findByDate(this.employeeId, this.date); this.message = 'Lançamento excluído.'; this.onEntriesChanged({ date: this.date }); this.render(); }
+    try { await this.entryRepository.delete(entry); this.entries = await this.entryRepository.findByDate(this.employeeId, this.date); if (!this.entries.length) this.markedDates.delete(this.date); this.message = 'Lançamento excluído.'; this.onEntriesChanged({ date: this.date }); this.render(); }
     catch (error) { this.message = error.message || 'Não foi possível excluir o lançamento.'; this.render(); }
   }
 }

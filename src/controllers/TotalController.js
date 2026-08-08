@@ -26,7 +26,6 @@ export class TotalController {
       const now = this.dateService?.now?.() || new Date();
       const closures = employeeId && this.closureRepository ? await (this.payrollClosureService ? this.payrollClosureService.sync({ employeeId, entries, payrollSettings: this.state.payrollSettings, workSchedule: this.state.workSchedule, closureRepository: this.closureRepository, now }) : this.closureRepository.findAll(employeeId)) : [];
       const currentPeriod = this.payrollPeriodService.getCurrentPeriod(this.state.payrollSettings, now);
-      const currentEntries = currentPeriod ? entries.filter((entry) => this.payrollPeriodService.getPeriodForDate(entry.date, this.state.payrollSettings)?.endDate === currentPeriod.endDate) : entries;
       const reports = new Map();
       for (const source of entries) {
         const nightMinutes = this.timeCalculationService.calculateNightMinutes(source.startTime, source.endTime);
@@ -58,9 +57,9 @@ export class TotalController {
         });
       }
       const months = [...reports.values()].sort((left, right) => right.key.localeCompare(left.key));
-      const total = this.summarize(currentEntries);
-      const received = this.summarize(currentEntries.filter((entry) => entry.paymentStatus === 'received'));
-      const pending = this.summarize(currentEntries.filter((entry) => entry.paymentStatus !== 'received'));
+      const total = this.summarize(entries);
+      const received = this.summarize(entries.filter((entry) => entry.paymentStatus === 'received'));
+      const pending = this.summarize(entries.filter((entry) => entry.paymentStatus !== 'received'));
       if (requestId !== this.requestId || !this.view) return;
       this.view.render(this.view.container, this.state, { months, total, received, pending, closures, currentPeriod, message: employeeId ? '' : 'Cadastre seu perfil para gerar o relatório.' }, { onPaymentChange: (entry, paymentStatus) => this.setPaymentStatus(entry, paymentStatus) });
     } catch (error) {

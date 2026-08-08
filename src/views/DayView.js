@@ -20,7 +20,7 @@ export class DayView {
       element('span', { className: 'overtime-pay', text: `Valor estimado: ${formatCurrency(model.pay)}` })
     ]);
     const content = [
-      this.createDateNavigator(model.date, handlers),
+      this.createDateNavigator(model.date, handlers, model.markedDates),
       button('Ver calendário mensal', { className: 'back-button', onClick: handlers.onBack }),
       element('p', { className: 'eyebrow', text: weekday.replace(/^./, (char) => char.toUpperCase()) }),
       element('h2', { text: dateParts.join(',').trim().replace(/^./, (char) => char.toUpperCase()) }),
@@ -57,7 +57,7 @@ export class DayView {
       ])
     ]);
   }
-  createDateNavigator(selectedDate, handlers) {
+  createDateNavigator(selectedDate, handlers, markedDates = new Set()) {
     const selected = dateFromKey(selectedDate); const monday = new Date(selected); monday.setDate(selected.getDate() - ((selected.getDay() + 6) % 7));
     const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(monday); date.setDate(monday.getDate() + index); return date; });
     const today = toDateKey(new Date()); const previous = new Date(selected); previous.setDate(selected.getDate() - 1);
@@ -65,7 +65,7 @@ export class DayView {
     input.addEventListener('change', () => { if (input.value) handlers.onSelectDate(input.value); });
     return element('section', { className: 'day-navigator', 'aria-label': 'Selecionar dia para horas extras' }, [
       element('div', { className: 'day-navigator-heading' }, [element('strong', { text: 'Adicionar horas' }), button('Hoje', { className: 'secondary-button compact-button', onClick: () => handlers.onSelectDate(today) })]),
-      element('div', { className: 'weekday-picker' }, days.map((date) => { const key = toDateKey(date); return element('button', { type: 'button', className: `weekday-button${key === selectedDate ? ' is-selected' : ''}`, 'aria-pressed': String(key === selectedDate), onClick: () => handlers.onSelectDate(key) }, [element('span', { text: shortWeekday.format(date).replace('.', '') }), element('strong', { text: String(date.getDate()) })]); })),
+      element('div', { className: 'weekday-picker' }, days.map((date) => { const key = toDateKey(date); const classes = ['weekday-button']; if (markedDates.has(key)) classes.push('has-overtime'); if (key === selectedDate) classes.push('is-selected'); return element('button', { type: 'button', className: classes.join(' '), 'aria-pressed': String(key === selectedDate), onClick: () => handlers.onSelectDate(key) }, [element('span', { text: shortWeekday.format(date).replace('.', '') }), element('strong', { text: String(date.getDate()) })]); })),
       element('div', { className: 'past-day-picker' }, [button('Dia anterior', { className: 'secondary-button compact-button', onClick: () => handlers.onSelectDate(toDateKey(previous)) }), field('Outro dia anterior', input)])
     ]);
   }

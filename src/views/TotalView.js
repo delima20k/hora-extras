@@ -12,7 +12,7 @@ export class TotalView {
     const content = [
       element('p', { className: 'eyebrow', text: 'Relatório financeiro' }),
       element('h2', { text: 'Horas e valores' }),
-      element('p', { className: 'screen-note', text: report.message || (report.currentPeriod ? `Ciclo atual: ${report.currentPeriod.startDate.split('-').reverse().join('/')} a ${report.currentPeriod.endDate.split('-').reverse().join('/')}.` : 'Acompanhe os valores recebidos e pendentes.') }),
+      element('p', { className: 'screen-note', text: report.message || 'Acompanhe todas as horas feitas, valores já recebidos e valores ainda a receber.' }),
       this.createOverallCards(report),
       this.createClosedPayrolls(report.closures || []),
       element('h3', { className: 'report-section-title', text: 'Relatório por mês' }),
@@ -44,11 +44,22 @@ export class TotalView {
   }
   createMonth(month, handlers) {
     const [year, value] = month.key.split('-').map(Number);
-    return element('article', { className: 'monthly-report' }, [
-      element('div', { className: 'monthly-report-heading' }, [element('h4', { text: formatMonthYear(value, year) }), element('strong', { text: formatCurrency(month.total.totalPay) })]),
+    const bodyId = `month-sheet-${month.key}`;
+    const toggle = button(`${formatMonthYear(value, year)} - ${formatCurrency(month.total.totalPay)}`, { className: 'month-toggle', 'aria-expanded': 'false', 'aria-controls': bodyId });
+    const body = element('div', { id: bodyId, className: 'month-sheet-panel', hidden: '' }, [
       this.createBreakdown('A receber', month.pending, 'pending'),
       this.createBreakdown('Já recebido', month.received, 'received'),
       this.createSpreadsheet(month, handlers)
+    ]);
+    toggle.addEventListener('click', () => {
+      const isOpen = body.hidden;
+      body.hidden = !isOpen;
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      toggle.classList.toggle('is-open', isOpen);
+    });
+    return element('article', { className: 'monthly-report' }, [
+      toggle,
+      body
     ]);
   }
   createBreakdown(label, summary, variant) {
