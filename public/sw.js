@@ -1,4 +1,5 @@
-const CACHE_VERSION = 'horas-extras-v4';
+const CACHE_VERSION = 'horas-extras-v5';
+const CACHE_PREFIX = 'horas-extras-';
 const appUrl = (path = '') => new URL(path, self.registration.scope).pathname;
 const STATIC_ASSETS = ['', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'default-avatar.svg'].map(appUrl);
 
@@ -13,7 +14,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_VERSION).map((key) => caches.delete(key))))
+      // Only application-shell caches are rotated. IndexedDB and unrelated origin caches are never touched.
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

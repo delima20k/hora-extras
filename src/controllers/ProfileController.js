@@ -38,8 +38,8 @@ export class ProfileController {
         name: values.name,
         notes: values.notes,
         avatar: this.pendingAvatar,
-        workSchedule: { workDays: values.workDays, startTime: values.startTime, endTime: values.endTime, breakDurationMinutes: values.breakDurationMinutes },
-        payrollSettings: { salary: parseSalary(values.salary), payrollClosingDay: values.payrollClosingDay, invalidClosingDayStrategy: values.invalidClosingDayStrategy, monthlyWorkload: values.monthlyWorkload }
+        workSchedule: { workDays: values.workDays, restDays: values.restDays || [], startTime: values.startTime, endTime: values.endTime, breakDurationMinutes: values.breakDurationMinutes, dailySchedules: values.dailySchedules || {}, shiftType: values.shiftType || 'mixed' },
+        payrollSettings: { salary: parseSalary(values.salary), payrollClosingDay: values.payrollClosingDay, invalidClosingDayStrategy: values.invalidClosingDayStrategy, workloadMode: values.workloadMode, weeklyHours: values.weeklyHours, weeklyMinutes: values.weeklyMinutes, nightAdditionalPercent: values.nightAdditionalPercent, overtimePercent: values.overtimePercent, holidayOvertimePercent: values.holidayOvertimePercent, stateHolidays: values.stateHolidays, municipalHolidays: values.municipalHolidays, effectiveFrom: values.effectiveFrom }
       });
       await new Promise((resolve) => setTimeout(resolve, 2000));
       this.pendingAvatar = undefined;

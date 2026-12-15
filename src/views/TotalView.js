@@ -13,6 +13,7 @@ export class TotalView {
       element('p', { className: 'eyebrow', text: 'Relatório financeiro' }),
       element('h2', { text: 'Horas e valores' }),
       element('p', { className: 'screen-note', text: report.message || 'Acompanhe todas as horas feitas, valores já recebidos e valores ainda a receber.' }),
+      button('Adicionar hora extra', { className: 'primary-button', onClick: handlers.onAdd }),
       this.createOverallCards(report),
       this.createClosedPayrolls(report.closures || []),
       element('h3', { className: 'report-section-title', text: 'Relatório por mês' }),
@@ -29,16 +30,16 @@ export class TotalView {
   }
   createCard(title, summary = {}, variant) {
     const night = summary.nightMinutes ? ` · ${duration(summary.nightMinutes)} noturno (+${formatCurrency(summary.nightPay)})` : '';
-    return element('article', { className: `report-card ${variant}` }, [element('span', { text: title }), element('strong', { text: formatCurrency(summary.totalPay) }), element('small', { text: `${duration(summary.minutes65)} a 65% · ${duration(summary.minutes100)} a 100%${night}` })]);
+    return element('article', { className: `report-card ${variant}` }, [element('span', { text: title }), element('strong', { text: formatCurrency(summary.totalPay) }), element('small', { text: `${duration(summary.minutes65)} em dias normais · ${duration(summary.minutes100)} em descanso/feriado${night}` })]);
   }
   createClosedPayrolls(closures) {
     if (!closures.length) return null;
     return element('section', { className: 'closed-payrolls' }, [
       element('h3', { className: 'report-section-title', text: 'Folhas fechadas' }),
       element('div', { className: 'closed-payroll-list' }, closures.map((closure) => element('article', { className: 'closed-payroll-card' }, [
-        element('span', { text: `${closure.startDate.split('-').reverse().join('/')} a ${closure.endDate.split('-').reverse().join('/')}` }),
+        element('span', { text: `${closure.startDate.split('-').reverse().join('/')} a ${closure.endDate.split('-').reverse().join('/')}${closure.status === 'reopened' ? ' · Reaberta (valores do fechamento anterior)' : ''}` }),
         element('strong', { text: formatCurrency(closure.totalPay) }),
-        element('small', { text: `65%: ${duration(closure.minutes65)} (${formatCurrency(closure.value65)}) · 100%: ${duration(closure.minutes100)} (${formatCurrency(closure.value100)})` })
+        element('small', { text: `Dias normais: ${duration(closure.minutes65)} (${formatCurrency(closure.value65)}) · Descanso/feriado: ${duration(closure.minutes100)} (${formatCurrency(closure.value100)})` })
       ])))
     ]);
   }
@@ -66,8 +67,8 @@ export class TotalView {
     ]);
   }
   createBreakdown(label, summary, variant) {
-    const children = [element('strong', { text: label }), element('span', { text: `65%: ${duration(summary.minutes65)} (${formatCurrency(summary.value65)})` }), element('span', { text: `100%: ${duration(summary.minutes100)} (${formatCurrency(summary.value100)})` })];
-    if (summary.nightMinutes) children.push(element('span', { text: `Noturno 20%: ${duration(summary.nightMinutes)} (${formatCurrency(summary.nightPay)})` }));
+    const children = [element('strong', { text: label }), element('span', { text: `Dias normais: ${duration(summary.minutes65)} (${formatCurrency(summary.value65)})` }), element('span', { text: `Descanso/feriado: ${duration(summary.minutes100)} (${formatCurrency(summary.value100)})` })];
+    if (summary.nightMinutes) children.push(element('span', { text: `Noturno e hora reduzida: ${duration(summary.nightMinutes)} (${formatCurrency(summary.nightPay)})` }));
     children.push(element('b', { text: formatCurrency(summary.totalPay) }));
     return element('div', { className: `payment-breakdown ${variant}` }, children);
   }
@@ -80,28 +81,33 @@ export class TotalView {
           element('th', { text: 'Saída' }),
           element('th', { text: 'Total de horas' }),
           element('th', { text: 'Adicional' }),
-          element('th', { text: 'Valor' })
+          element('th', { text: 'Valor' }),
+          element('th', { text: 'Ações' })
         ])]),
         element('tbody', {}, (month.rows || []).map((row) => this.createSheetRow(row, handlers))),
         element('tfoot', {}, [
-          element('tr', {}, [element('td', { text: 'Total horas 65%', colspan: '5' }), element('td', { text: duration(month.total.minutes65) })]),
-          element('tr', {}, [element('td', { text: 'Total horas 100%', colspan: '5' }), element('td', { text: duration(month.total.minutes100) })]),
-          element('tr', {}, [element('td', { text: 'Valor 65%', colspan: '5' }), element('td', { text: formatCurrency(month.total.value65) })]),
-          element('tr', {}, [element('td', { text: 'Valor 100%', colspan: '5' }), element('td', { text: formatCurrency(month.total.value100) })]),
-          element('tr', {}, [element('td', { text: 'Valor total a receber', colspan: '5' }), element('td', { text: formatCurrency(month.pending.totalPay) })])
+          element('tr', {}, [element('td', { text: 'Horas em dias normais', colspan: '6' }), element('td', { text: duration(month.total.minutes65) })]),
+          element('tr', {}, [element('td', { text: 'Horas em descanso/feriado', colspan: '6' }), element('td', { text: duration(month.total.minutes100) })]),
+          element('tr', {}, [element('td', { text: 'Valor em dias normais', colspan: '6' }), element('td', { text: formatCurrency(month.total.value65) })]),
+          element('tr', {}, [element('td', { text: 'Valor em descanso/feriado', colspan: '6' }), element('td', { text: formatCurrency(month.total.value100) })]),
+          element('tr', {}, [element('td', { text: 'Valor total a receber', colspan: '6' }), element('td', { text: formatCurrency(month.pending.totalPay) })])
         ])
       ])
     ]);
   }
   createSheetRow(row, handlers) {
     const hasEntries = row.entries.length > 0;
+    const [year, month, day] = row.date.split('-').map(Number);
+    const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(new Date(year, month - 1, day));
+    const entry = row.entries[0];
     return element('tr', { className: hasEntries ? 'has-entry' : '' }, [
-      element('td', { text: row.date.split('-').reverse().join('/') }),
+      element('td', { text: `${weekday} · ${row.date.split('-').reverse().join('/')}` }),
       element('td', { text: row.startTime || '-' }),
       element('td', { text: row.endTime || '-' }),
       element('td', { text: hasEntries ? duration(row.totalMinutes) : '-' }),
       element('td', { text: row.rateLabel || '-' }),
-      element('td', { text: hasEntries ? formatCurrency(row.pay) : '-' })
+      element('td', { text: hasEntries ? formatCurrency(row.pay) : '-' }),
+      element('td', {}, [entry?.isClosed ? element('small', { className: 'closed-entry-note', text: 'Fechada' }) : button('Excluir', { className: 'danger-button compact-button', 'aria-label': `Excluir lançamento de ${row.date.split('-').reverse().join('/')} às ${row.startTime}`, onClick: () => handlers.onDelete?.(entry) })])
     ]);
   }
   createEntryAction(entry, handlers) {

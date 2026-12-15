@@ -18,6 +18,9 @@ import { PayrollClosureService } from '../services/PayrollClosureService.js';
 import { ImageService } from '../services/ImageService.js';
 import { PwaService } from '../services/PwaService.js';
 import { StorageService } from '../services/StorageService.js';
+import { BackupService } from '../services/BackupService.js';
+import { ExternalBackupService } from '../services/ExternalBackupService.js';
+import { avatarToBlob } from '../services/AvatarStorage.js';
 import { SidebarView } from '../views/SidebarView.js';
 import { LayoutView } from '../views/LayoutView.js';
 import { button, element } from '../utils/dom.js';
@@ -46,6 +49,11 @@ export class App {
       const savedPeriod = this.storage.get('selectedPeriod');
       if (savedPeriod?.month && savedPeriod?.year) Object.assign(this.state, { selectedMonth: savedPeriod.month, selectedYear: savedPeriod.year, selectedDate: savedPeriod.selectedDate || null });
       await this.database.open();
+      this.backup = new BackupService(this.database);
+      this.externalBackup = new ExternalBackupService(this.database, this.backup);
+      await this.externalBackup.load();
+      this.externalBackup.onStatus = (message) => { this.state.externalBackupStatus = message; const status = document.getElementById('external-backup-status'); if (status) status.textContent = message; };
+      this.database.onMutation = (stores) => { if (stores.some((store) => store !== 'appSettings')) this.externalBackup.schedule(); };
       this.repositories = {
         employee: new EmployeeRepository(this.database),
         workSchedule: new WorkScheduleRepository(this.database),
@@ -80,7 +88,7 @@ export class App {
         onDaySelected: () => this.navigation.navigate('day')
       });
       const timeCalculationService = new TimeCalculationService(); const payrollPeriodService = new PayrollPeriodService(); const payrollClosureService = new PayrollClosureService({ payrollPeriodService, timeCalculationService });
-      this.totalController = new TotalController({ state: this.state, entryRepository: this.repositories.overtimeEntry, closureRepository: this.repositories.payrollClosure, timeCalculationService, payrollPeriodService, payrollClosureService, dateService: this.dateService });
+      this.totalController = new TotalController({ state: this.state, entryRepository: this.repositories.overtimeEntry, closureRepository: this.repositories.payrollClosure, timeCalculationService, payrollPeriodService, payrollClosureService, dateService: this.dateService, onAdd: () => this.navigation.navigate('today') });
       this.dayController = new DayController({
         state: this.state,
         dateService: this.dateService,
@@ -109,7 +117,10 @@ export class App {
         totalController: this.totalController,
         profileActions: {
           onSubmit: (...args) => this.profileController.submit(...args),
-          onFileChange: (...args) => this.profileController.handleFile(...args)
+          onFileChange: (...args) => this.profileController.handleFile(...args),
+          onBackup: (status) => this.exportBackup(status),
+          onChooseBackupDirectory: async (status) => { try { await this.externalBackup.choose(); status.textContent = 'Pasta autorizada; cópia externa criada.'; } catch (error) { if (error.name !== 'AbortError') status.textContent = error.message || 'Não foi possível selecionar a pasta.'; } },
+          onRestore: (file, status) => this.restoreBackup(file, status)
         }
       });
       this.handleOverlayClick = () => this.closeMenu();
@@ -121,7 +132,11 @@ export class App {
 
       this.pwa = new PwaService(this.storage);
       void this.pwa.register();
-      void this.pwa.persistStorage();
+      void this.pwa.isStoragePersisted().then(async (persisted) => {
+        this.state.storagePersistent = persisted || await this.pwa.persistStorage();
+        const notice = document.getElementById('storage-persistence-status');
+        if (notice && this.state.storagePersistent) notice.textContent = 'Armazenamento persistente concedido. Guarde também um backup externo.';
+      });
       this.pwa.listen((options) => this.renderInstallCard(options));
       const initialRoute = this.navigation.routeFromHash();
       if (!window.location.hash || initialRoute !== window.location.hash.slice(1)) history.replaceState(null, '', '#today');
@@ -133,7 +148,8 @@ export class App {
 
   updateAvatarUrl() {
     if (this.state.avatarUrl) this.imageService.revokePreview(this.state.avatarUrl);
-    this.state.avatarUrl = this.state.employee?.avatar instanceof Blob ? this.imageService.createPreview(this.state.employee.avatar) : null;
+    const avatar = avatarToBlob(this.state.employee?.avatar);
+    this.state.avatarUrl = avatar ? this.imageService.createPreview(avatar) : null;
   }
 
   renderSidebar() { this.sidebar.render(this.layout.refs.sidebar, this.state, (route) => this.navigation.navigate(route)); }
@@ -183,6 +199,18 @@ export class App {
       card.replaceChildren(element('strong', { text: 'Instalar aplicativo' }), element('p', { text: 'Adicione o Controle de Horas Extras à tela inicial do celular.' }), element('div', { className: 'button-row' }, [install, later]));
     }
     card.hidden = false;
+  }
+  async exportBackup(status) {
+    try {
+      const backup = await this.backup.export(); const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `horas-extras-backup-${backup.exportedAt.slice(0, 10)}.json`; link.click(); URL.revokeObjectURL(url);
+      status.textContent = 'Backup criado. Guarde o arquivo em local seguro.'; status.className = 'form-status success';
+    } catch { status.textContent = 'Não foi possível criar o backup.'; status.className = 'form-status error'; }
+  }
+  async restoreBackup(file, status) {
+    try {
+      if (!file) return; const backup = JSON.parse(await file.text()); const result = await this.backup.import(backup); const loaded = await this.repositories.profile.loadPrimary(); if (loaded) Object.assign(this.state, loaded); this.updateAvatarUrl(); this.refreshChrome();
+      status.textContent = `${result.imported} item(ns) restaurado(s); ${result.skipped} existente(s) preservado(s).`; status.className = 'form-status success';
+    } catch (error) { status.textContent = error.message || 'Não foi possível restaurar o backup.'; status.className = 'form-status error'; }
   }
 
   destroy() {
